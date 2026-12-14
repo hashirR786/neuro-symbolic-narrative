@@ -100,17 +100,16 @@ class StoryEngine:
                 break
 
             # Phase 3a — Fact extraction
-            facts = self.llm.extract_facts(story_text)
+            final_facts = self.llm.extract_facts(story_text)
             step_id = self.kg.current_step + 1
-            for f in facts:
+            for f in final_facts:
                 f.step_id = step_id
 
             # Phase 3b — Verification
-            last_violations = self.verifier.get_violations(facts)
+            last_violations = self.verifier.get_violations(final_facts)
             errors = [v for v in last_violations if v.severity == "error"]
 
             if not errors:
-                final_facts = facts
                 is_consistent = True
                 break
             else:
@@ -122,11 +121,7 @@ class StoryEngine:
                     [v.rule for v in errors],
                 )
 
-        # If all retries exhausted, commit the last attempt anyway
-        if self.use_neurosymbolic and not final_facts:
-            final_facts = self.llm.extract_facts(story_text)
-
-        # Phase 4 — Commit to knowledge bases
+        # Phase 4 — Commit the final attempt and its already verified facts
         if self.use_neurosymbolic:
             self.kg.add_facts(final_facts)
             self.world_state.update_from_facts(final_facts)

@@ -122,14 +122,14 @@ LLM_MODEL=llama3.2
 ```
 Make sure Ollama is running: `ollama serve` and `ollama pull llama3.2`
 
-**Option B — Groq (fast, free cloud)**
+**Option B — Groq (cloud)**
 ```bash
 # .env
 LLM_PROVIDER=groq
 GROQ_API_KEY=gsk_...
-LLM_MODEL=llama-3.1-8b-instant
+LLM_MODEL=openai/gpt-oss-20b
 ```
-Get a free key at [console.groq.com](https://console.groq.com)
+Get a key at [console.groq.com](https://console.groq.com). See the [project map](PROJECT_MAP.md) for model selection, including the Qwen option.
 
 ### 3. Run the App
 
@@ -151,7 +151,7 @@ Open [http://localhost:8501](http://localhost:8501)
 ```toml
 LLM_PROVIDER = "groq"
 GROQ_API_KEY = "gsk_your_key_here"
-LLM_MODEL    = "llama-3.1-8b-instant"
+LLM_MODEL    = "openai/gpt-oss-20b"
 ```
 
 5. Click **Deploy** — live in ~2 minutes
@@ -161,6 +161,8 @@ LLM_MODEL    = "llama-3.1-8b-instant"
 ---
 
 ## 🗂️ Project Structure
+
+The [full project map](PROJECT_MAP.md) covers the Streamlit app, shared narrative pipeline, model configuration, and benchmarks.
 
 ```
 neuro-symbolic-narrative/
@@ -220,7 +222,7 @@ Reports are exported to `reports/` as CSV, JSON, and PNG charts.
 | Component | Technology |
 |---|---|
 | LLM (local) | [Ollama](https://ollama.ai) + llama3.2 |
-| LLM (cloud) | [Groq](https://groq.com) + llama-3.1-8b-instant |
+| LLM (cloud) | [Groq](https://groq.com) + openai/gpt-oss-20b |
 | Embeddings | `sentence-transformers/all-MiniLM-L6-v2` |
 | Dense retrieval | [FAISS](https://github.com/facebookresearch/faiss) |
 | Knowledge Graph | [NetworkX](https://networkx.org) MultiDiGraph |

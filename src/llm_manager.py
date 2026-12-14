@@ -16,7 +16,7 @@ via environment variables.  The OpenAI-compatible client is used for all backend
 Environment variables
 ─────────────────────
   LLM_PROVIDER   : "ollama" (default) | "groq" | "openai"
-  LLM_MODEL      : model name override (e.g. "llama-3.1-8b-instant")
+  LLM_MODEL      : model name override (e.g. "openai/gpt-oss-20b")
   GROQ_API_KEY   : required when LLM_PROVIDER=groq
   OPENAI_API_KEY : required when LLM_PROVIDER=openai
 
@@ -52,7 +52,7 @@ _PROVIDERS = {
     "groq": {
         "base_url": "https://api.groq.com/openai/v1",
         "api_key_env": "GROQ_API_KEY",
-        "default_model": "llama-3.1-8b-instant",
+        "default_model": "openai/gpt-oss-20b",
     },
     "openai": {
         "base_url": "https://api.openai.com/v1",
@@ -60,6 +60,7 @@ _PROVIDERS = {
         "default_model": "gpt-4o-mini",
     },
 }
+
 
 _EXTRACTION_SYSTEM = """\
 You are an expert knowledge-graph builder for interactive fiction.
@@ -121,8 +122,10 @@ class LLMManager:
         base_url: str | None = None,
         model: str | None = None,
     ) -> None:
-        provider_name = os.getenv("LLM_PROVIDER", "ollama").lower()
-        cfg = _PROVIDERS.get(provider_name, _PROVIDERS["ollama"])
+        provider_name = os.getenv("LLM_PROVIDER", "ollama").strip().lower()
+        if provider_name not in _PROVIDERS:
+            provider_name = "ollama"
+        cfg = _PROVIDERS[provider_name]
 
         # Resolve API key
         resolved_key = (
@@ -131,11 +134,14 @@ class LLMManager:
             or cfg.get("api_key", "none")
         )
         resolved_url  = base_url or cfg["base_url"]
-        resolved_model = model or os.getenv("LLM_MODEL", cfg["default_model"])
+        resolved_model = model or os.getenv("LLM_MODEL", "").strip() or cfg["default_model"]
 
         self.client = OpenAI(api_key=resolved_key, base_url=resolved_url)
         self.model  = resolved_model
         self.provider = provider_name
+        self._completion_options = {}
+        if self.provider == "groq" and self.model == "openai/gpt-oss-20b":
+            self._completion_options = {"extra_body": {"reasoning_effort": "low"}}
         logger.info("LLMManager: provider=%s model=%s", provider_name, resolved_model)
 
     # ------------------------------------------------------------------
@@ -167,6 +173,7 @@ class LLMManager:
                 model=self.model,
                 messages=messages,
                 temperature=0.7,
+                **self._completion_options,
             )
             return resp.choices[0].message.content.strip()
         except Exception as exc:
@@ -195,6 +202,7 @@ class LLMManager:
                 messages=messages,
                 temperature=0.0,
                 response_format={"type": "json_object"},
+                **self._completion_options,
             )
             raw = resp.choices[0].message.content
             return self._parse_facts(raw)
