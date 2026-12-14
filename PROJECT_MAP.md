@@ -44,4 +44,6 @@ LLM_MODEL=openai/gpt-oss-20b
 
 GPT-OSS 20B is Groq's recommended replacement for `llama-3.1-8b-instant`. The app requests low reasoning effort for faster drafts and fact extraction. Each draft is extracted once, and the resulting facts are used for verification and the final state update. [Groq deprecations](https://console.groq.com/docs/deprecations) · [Groq reasoning settings](https://console.groq.com/docs/reasoning)
 
+An existing Groq configuration with `LLM_MODEL=llama-3.1-8b-instant` resolves to GPT-OSS 20B at startup. If story generation or fact extraction fails, Streamlit shows the model error and you can retry the prompt. Failed model requests leave the story and its step count unchanged.
+
 To try Qwen on the same provider, set `LLM_MODEL=qwen/qwen3.8-27b`. Groq lists it as a preview model with JSON mode support. Restart Streamlit to apply a model change. [Groq Qwen model card](https://console.groq.com/docs/model/qwen/qwen3.8-27b)

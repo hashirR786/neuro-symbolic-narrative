@@ -15,7 +15,7 @@ via environment variables.  The OpenAI-compatible client is used for all backend
 
 Environment variables
 ─────────────────────
-  LLM_PROVIDER   : "ollama" (default) | "groq" | "openai"
+  LLM_PROVIDER   : "ollama" | "groq" | "openai" (defaults to Groq when a Groq key is set)
   LLM_MODEL      : model name override (e.g. "openai/gpt-oss-20b")
   GROQ_API_KEY   : required when LLM_PROVIDER=groq
   OPENAI_API_KEY : required when LLM_PROVIDER=openai
@@ -28,11 +28,15 @@ import logging
 import os
 from typing import List
 
-from openai import OpenAI
+from openai import APIConnectionError, APIStatusError, OpenAI
 
 from src.schema import Fact, FactExtraction
 
 logger = logging.getLogger(__name__)
+
+
+class LLMRequestError(RuntimeError):
+    """A model request failed with a message that is safe to show in the app."""
 
 # ── Load .env for local development (optional dep) ────────────────────────────
 try:
@@ -113,7 +117,7 @@ Never contradict established facts. Never violate the constraints.\
 class LLMManager:
     """
     Handles LLM communication.  Backend is selected by the LLM_PROVIDER env var.
-    Falls back to Ollama when no env var is set (local development default).
+    Uses Groq when only a Groq key is configured, and Ollama for local development.
     """
 
     def __init__(
@@ -122,21 +126,22 @@ class LLMManager:
         base_url: str | None = None,
         model: str | None = None,
     ) -> None:
-        provider_name = os.getenv("LLM_PROVIDER", "ollama").strip().lower()
+        groq_key = os.getenv("GROQ_API_KEY", "").strip()
+        default_provider = "groq" if groq_key else "ollama"
+        provider_name = os.getenv("LLM_PROVIDER", "").strip().lower() or default_provider
         if provider_name not in _PROVIDERS:
             provider_name = "ollama"
         cfg = _PROVIDERS[provider_name]
 
-        # Resolve API key
-        resolved_key = (
-            api_key
-            or os.getenv(cfg.get("api_key_env", ""), None)
-            or cfg.get("api_key", "none")
-        )
+        key_env = cfg.get("api_key_env")
+        resolved_key = api_key or (os.getenv(key_env, "").strip() if key_env else cfg["api_key"])
+        self._missing_key = key_env if not resolved_key else None
         resolved_url  = base_url or cfg["base_url"]
         resolved_model = model or os.getenv("LLM_MODEL", "").strip() or cfg["default_model"]
+        if provider_name == "groq" and resolved_model == "llama-3.1-8b-instant":
+            resolved_model = cfg["default_model"]
 
-        self.client = OpenAI(api_key=resolved_key, base_url=resolved_url)
+        self.client = OpenAI(api_key=resolved_key or "unconfigured", base_url=resolved_url)
         self.model  = resolved_model
         self.provider = provider_name
         self._completion_options = {}
@@ -168,17 +173,7 @@ class LLMManager:
             },
         ]
 
-        try:
-            resp = self.client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-                temperature=0.7,
-                **self._completion_options,
-            )
-            return resp.choices[0].message.content.strip()
-        except Exception as exc:
-            logger.error("Story generation error: %s", exc)
-            return "The story pauses for a moment..."
+        return self._complete(messages, temperature=0.7)
 
     # ------------------------------------------------------------------
     # Fact extraction
@@ -196,23 +191,47 @@ class LLMManager:
             },
         ]
 
-        try:
-            resp = self.client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-                temperature=0.0,
-                response_format={"type": "json_object"},
-                **self._completion_options,
-            )
-            raw = resp.choices[0].message.content
-            return self._parse_facts(raw)
-        except Exception as exc:
-            logger.error("Fact extraction error: %s", exc)
-            return []
+        raw = self._complete(messages, temperature=0.0, response_format={"type": "json_object"})
+        return self._parse_facts(raw)
 
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
+
+    def _complete(self, messages: list[dict[str, str]], temperature: float, **options) -> str:
+        if self._missing_key:
+            raise LLMRequestError(f"Add {self._missing_key} in Streamlit Secrets or your local .env file.")
+
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=temperature,
+                **self._completion_options,
+                **options,
+            )
+        except APIConnectionError as exc:
+            message = f"Could not connect to {self.provider}. Check that the model server is reachable and try again."
+            if self.provider == "ollama":
+                message = "Could not connect to local Ollama. For Streamlit Cloud, set LLM_PROVIDER to groq and add GROQ_API_KEY in Secrets."
+            raise LLMRequestError(message) from exc
+        except APIStatusError as exc:
+            logger.warning("Model request failed: provider=%s model=%s status=%d", self.provider, self.model, exc.status_code)
+            if exc.status_code == 401:
+                key_setting = _PROVIDERS[self.provider].get("api_key_env", "your provider credentials")
+                message = f"{self.provider} rejected the API key. Check {key_setting}."
+            elif exc.status_code in (403, 404) or exc.code == "model_decommissioned":
+                message = f"{self.provider} could not use model {self.model}. Check model access and LLM_MODEL in the app configuration."
+            elif exc.status_code == 429:
+                message = f"{self.provider} reached a request or quota limit. Wait and try again, or check your provider quota."
+            else:
+                message = f"The model request failed with HTTP {exc.status_code}. Try again or check the Streamlit server logs."
+            raise LLMRequestError(message) from exc
+
+        content = response.choices[0].message.content if response.choices else None
+        if not content or not content.strip():
+            raise LLMRequestError(f"{self.provider} returned an empty model response. Try again.")
+        return content.strip()
 
     def _parse_facts(self, raw: str) -> List[Fact]:
         """Robustly parse the LLM JSON output into a list of Fact objects."""

@@ -64,8 +64,6 @@ class StoryEngine:
           is_consistent     : bool
           violations        : list[dict]   (new — structured violation reports)
         """
-        self.total_steps += 1
-
         # Phase 1 — Retrieval
         if self.use_neurosymbolic:
             context = self.retriever.retrieve(user_input)
@@ -117,7 +115,7 @@ class StoryEngine:
                 is_consistent = False
                 logger.warning(
                     "Step %d attempt %d: %d error(s) — %s",
-                    self.total_steps, attempt + 1, len(errors),
+                    self.total_steps + 1, attempt + 1, len(errors),
                     [v.rule for v in errors],
                 )
 
@@ -136,6 +134,7 @@ class StoryEngine:
                 )
 
         # Telemetry
+        self.total_steps += 1
         self.total_corrections += correction_attempts
         errors = [v for v in last_violations if v.severity == "error"]
 

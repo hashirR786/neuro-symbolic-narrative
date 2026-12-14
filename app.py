@@ -32,6 +32,7 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
+from src.llm_manager import LLMRequestError
 from src.story_engine import StoryEngine
 from src.schema import ViolationReport
 from src.visualization import GraphView, build_figure, _PYVIS_AVAILABLE
@@ -89,28 +90,31 @@ with col_story:
     user_input = st.chat_input("What happens next?")
 
     if user_input:
-        st.session_state.history.append({"role": "user", "content": user_input})
         with st.chat_message("user"):
             st.markdown(user_input)
 
-        with st.spinner("Generating · Extracting · Verifying…"):
-            result = engine.generate_step(user_input)
+        try:
+            with st.spinner("Generating · Extracting · Verifying…"):
+                result = engine.generate_step(user_input)
+        except LLMRequestError as exc:
+            st.error(str(exc))
+        else:
+            response = result["text"]
+            corrections = result["corrections_made"]
+            violations = [ViolationReport(**v) for v in result.get("violations", [])]
 
-        response = result["text"]
-        corrections = result["corrections_made"]
-        violations = [ViolationReport(**v) for v in result.get("violations", [])]
+            if corrections > 0:
+                response += (
+                    f"\n\n> ⚠️ **System**: Prevented {corrections} inconsistency error(s) "
+                    f"through automated verify-rewrite loops."
+                )
 
-        if corrections > 0:
-            response += (
-                f"\n\n> ⚠️ **System**: Prevented {corrections} inconsistency error(s) "
-                f"through automated verify-rewrite loops."
-            )
+            st.session_state.history.append({"role": "user", "content": user_input})
+            st.session_state.history.append({"role": "assistant", "content": response})
+            if violations:
+                st.session_state.violation_log.extend(result["violations"])
 
-        st.session_state.history.append({"role": "assistant", "content": response})
-        if violations:
-            st.session_state.violation_log.extend(result["violations"])
-
-        st.rerun()
+            st.rerun()
 
 # ══════════════════════════════════════════════════════════════════════════════
 # RIGHT — Panel
